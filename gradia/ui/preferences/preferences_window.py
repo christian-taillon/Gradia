@@ -20,7 +20,7 @@ from pathlib import Path
 from gi.repository import Gtk, Adw, GLib, Gio, GObject
 from typing import Optional
 
-from gradia.constants import rootdir, ocr_enabled  # pyright: ignore
+from gradia.constants import app_id, rootdir, ocr_enabled  # pyright: ignore
 from gradia.backend.settings import Settings
 from gradia.app_constants import SUPPORTED_EXPORT_FORMATS
 from gradia.backend.logger import Logger
@@ -226,7 +226,7 @@ class ScreenshotGuidePage(Adw.NavigationPage):
 
     def _get_command_for_screenshot_type(self, screenshot_type: str) -> str:
         if self._is_running_in_flatpak():
-            return f"flatpak run be.alexandervanhee.gradia --screenshot={screenshot_type}"
+            return f"flatpak run {app_id} --screenshot={screenshot_type}"
         else:
             return f"gradia --screenshot={screenshot_type}"
 

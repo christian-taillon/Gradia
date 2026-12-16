@@ -46,7 +46,8 @@ git_bin = find_program('git', required: false)
 # Set APPLICATION_ID and VERSION_SUFFIX
 if get_option('buildtype') == 'debug'
   if git_bin.found()
-    VCS_TAG = run_command('git', 'rev-parse', '--short', 'HEAD', check: true).stdout().strip()
+    # Flatpak may stage a clean source archive without Git metadata.
+    VCS_TAG = run_command('git', 'rev-parse', '--short', 'HEAD', check: false).stdout().strip()
   else
     VCS_TAG = ''
   endif
@@ -70,6 +71,7 @@ enable_ocr = get_option('enable-ocr')
 # Install configuration data
 conf = configuration_data()
 conf.set('APP_ID', APPLICATION_ID)
+conf.set('APP_NAME', get_option('buildtype') == 'debug' ? 'Gradia Devel' : 'Gradia')
 conf.set('ROOT_PATH', ROOT_PATH)
 conf.set('PKGDATA_DIR', PKGDATA_DIR)
 conf.set('DATA_DIR', join_paths(get_option('prefix'), get_option('datadir')))
