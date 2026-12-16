@@ -51,7 +51,23 @@ class DrawingToolsGroup(Gtk.Box):
         self.temp_editing_tool_option: Optional[ToolOption] = None
         self.temp_editing_tool_config: Optional[ToolConfig] = None
 
+        self._styles = ("standard", "fringe", "solid")
+        self._style = Gtk.DropDown.new_from_strings([
+            _("Pixelation"), _("Fringe Pixelation"), _("Solid Black")
+        ])
+        self._style.set_tooltip_text(_("Standard pixelation may leave text readable. Turn off automatic balance for redaction."))
+        self._style.set_visible(False)
+        self._style.connect("notify::selected", self._change_style)
+        self.append(self._style)
+
         self.connect("realize", self._on_realize)
+
+    def _change_style(self, dropdown, pspec):
+        option = self._get_active_tool_option()
+        if self._updating_ui or option is None or option.mode != DrawingMode.CENSOR:
+            return
+        option.censor_style = self._styles[dropdown.get_selected()]
+        self.apply_changes()
 
     def _on_realize(self, *args):
         self._scroll_controller = Gtk.EventControllerScroll.new(
@@ -95,6 +111,10 @@ class DrawingToolsGroup(Gtk.Box):
 
         self.size_scale.set_sensitive(tool_config.has_scale)
         self.color_picker.set_sensitive(tool_config.has_primary_color)
+        self._style.set_visible(tool_config.mode == DrawingMode.CENSOR)
+        if tool_config.mode == DrawingMode.CENSOR:
+            style = tool_option.censor_style
+            self._style.set_selected(self._styles.index(style) if style in self._styles else 2)
         self.extra_stack.set_visible_child_name(tool_config.shown_stack)
         self.extra_stack_revealer.set_reveal_child(tool_config.shown_stack != "empty")
 

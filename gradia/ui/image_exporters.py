@@ -56,10 +56,16 @@ class BaseImageExporter:
         self.temp_dir: str = temp_dir
 
     def get_processed_pixbuf(self):
-        full_res_pixbuf = self.window.processor.process_full_resolution()
+        overlay = self.window.drawing_overlay
+        if overlay.is_drawing and overlay.options.censor_style != "standard":
+            raise ValueError(_("Finish drawing the redaction before exporting"))
+        masks = overlay.redactions()
+        if masks and self.window.processor.auto_balance:
+            GLib.idle_add(self.window._show_notification, _("Turn off automatic balance before exporting redactions"))
+        full_res_pixbuf = self.window.processor.process_full_resolution(masks, overlay._get_modified_image_bounds())
         width = full_res_pixbuf.get_width()
         height = full_res_pixbuf.get_height()
-        drawing_pixbuf = self.window.drawing_overlay.export_to_pixbuf(width, height)
+        drawing_pixbuf = overlay.export_to_pixbuf(width, height, full_res_pixbuf if masks else None)
 
         composited = self.overlay_pixbuffs(
             full_res_pixbuf,

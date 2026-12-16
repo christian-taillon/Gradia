@@ -655,6 +655,19 @@ class CensorAction(RectAction):
         return self.base_block_size * scale_ratio
 
     def draw(self, cr: cairo.Context, image_to_widget_coords: Callable[[int, int], tuple[float, float]], scale: float):
+        if self.options.censor_style != "standard":
+            # Opaque drag feedback, also used when a preview cannot be prepared.
+            x1, y1 = image_to_widget_coords(*self.start)
+            x2, y2 = image_to_widget_coords(*self.end)
+            cr.save()
+            cr.set_antialias(cairo.ANTIALIAS_NONE)
+            cr.set_source_rgb(0, 0, 0)
+            cr.rectangle(math.floor(min(x1, x2)), math.floor(min(y1, y2)),
+                         math.ceil(max(x1, x2)) - math.floor(min(x1, x2)),
+                         math.ceil(max(y1, y2)) - math.floor(min(y1, y2)))
+            cr.fill()
+            cr.restore()
+            return
         crop = self._get_image_crop()
         if not crop:
             return

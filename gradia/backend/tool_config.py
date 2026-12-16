@@ -33,7 +33,9 @@ class ToolOption:
         font: str = None,
         on_change_callback: Optional[Callable[['ToolOption'], None]] = None,
         is_temporary: bool = False,
+        censor_style: str = "standard",
     ) -> None:
+        self._censor_style = censor_style
         self.mode = mode
         self._size = size
         self._primary_color_str = self._rgba_to_str(primary_color or Gdk.RGBA(0,0,0,1))
@@ -65,6 +67,16 @@ class ToolOption:
     def size(self, value: int):
         if self._size != value:
             self._size = value
+            self._notify_change()
+
+    @property
+    def censor_style(self):
+        return self._censor_style
+
+    @censor_style.setter
+    def censor_style(self, style):
+        if self._censor_style != style:
+            self._censor_style = style
             self._notify_change()
 
     @property
@@ -113,6 +125,7 @@ class ToolOption:
     def serialize(self) -> str:
         data = {
             "mode": self.mode.name,
+            **({"censor_style": self.censor_style} if self.mode == DrawingMode.CENSOR else {}),
             "size": self.size,
             "primary_color": (self.primary_color.red, self.primary_color.green, self.primary_color.blue, self.primary_color.alpha),
             "fill_color": (self.fill_color.red, self.fill_color.green, self.fill_color.blue, self.fill_color.alpha),
@@ -137,6 +150,7 @@ class ToolOption:
             fill_color=tuple_to_rgba(data.get("fill_color")),
             border_color=tuple_to_rgba(data.get("border_color")),
             font=data.get("font", "Adwaita Sans"),
+            censor_style=data.get("censor_style", "standard"),
             on_change_callback=on_change_callback,
         )
 
@@ -148,6 +162,7 @@ class ToolOption:
             fill_color=self.fill_color,
             border_color=self.border_color,
             font=self.font,
+            censor_style=self.censor_style,
             on_change_callback=self._on_change_callback if not is_temporary else None,
             is_temporary=is_temporary,
         )
