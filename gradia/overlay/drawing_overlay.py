@@ -16,6 +16,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import cairo
+from copy import copy
+from gradia.graphics.redaction import Redaction
 from gi.repository import Adw, Gdk, Gio, Gtk, GObject
 from typing import Tuple
 from enum import Enum
@@ -74,6 +76,7 @@ class DrawingOverlay(Gtk.DrawingArea):
         self.start_point = None
         self.end_point = None
         self.actions: list[DrawingAction] = []
+        self._redaction_cache = None
         self.redo_stack = []
         self._next_number = 1
 
@@ -664,11 +667,13 @@ class DrawingOverlay(Gtk.DrawingArea):
                 self.resize_handle = ResizeHandle.NONE
                 self.resize_start_bounds = None
                 self.resize_start_mouse = None
+                self.queue_draw()
                 self.redo_stack.clear()
                 self._update_undo_redo_action_states()
                 return
             self.is_moving_selection = False
             self.move_start_point = None
+            self.queue_draw()
             return
 
         if not self.is_drawing:
@@ -754,6 +759,37 @@ class DrawingOverlay(Gtk.DrawingArea):
         else:
             return "pointer" if self._find_action_at_point(img_x, img_y) else "default"
 
+    def redactions(self):
+        return tuple(
+            Redaction(action.start, action.end, action.options.censor_style,
+                      action._get_scaled_block_size(1.0))
+            for action in self.actions
+            if isinstance(action, CensorAction) and action.options.censor_style != "standard"
+        )
+
+    def _safe_actions(self, background):
+        # Standard pixelation can otherwise reintroduce protected content
+        # from the texture captured when that annotation was created.
+        for action in self.actions:
+            if isinstance(action, CensorAction):
+                if action.options.censor_style != "standard":
+                    continue
+                action = copy(action)
+                action.background_pixbuf = background
+            yield action
+
+    def _redacted_preview(self, masks):
+        processor = self.get_root().processor
+        if processor.auto_balance or self.is_resizing or self.is_moving_selection:
+            return None
+        size = self._get_modified_image_bounds()
+        key = (self.picture_widget.get_paintable(), masks)
+        if not self._redaction_cache or self._redaction_cache[0] != key:
+            full = processor.process_full_resolution(masks, size)
+            safe = full.scale_simple(*size, GdkPixbuf.InterpType.BILINEAR)
+            self._redaction_cache = (key, safe)
+        return self._redaction_cache[1]
+
     def _on_draw(self, area, cr: cairo.Context, width: int, height: int):
         scale = self._get_scale_factor()
         ox, oy, dw, dh = self._get_image_bounds()
@@ -763,7 +799,29 @@ class DrawingOverlay(Gtk.DrawingArea):
         cr.rectangle(ox, oy, dw, dh)
         cr.clip()
 
-        for action in self.actions:
+        masks = self.redactions()
+        safe = None
+        if masks:
+            try:
+                safe = self._redacted_preview(masks)
+            except ValueError:
+                pass
+        else:
+            self._redaction_cache = None
+        if safe is not None:
+            cr.save()
+            cr.translate(ox, oy)
+            cr.scale(scale, scale)
+            # Back transparent pixels with an opaque neutral matte so the
+            # original picture cannot show through the sanitized preview.
+            cr.set_source_rgb(0.5, 0.5, 0.5)
+            cr.paint()
+            Gdk.cairo_set_source_pixbuf(cr, safe, 0, 0)
+            cr.get_source().set_extend(cairo.EXTEND_PAD)
+            cr.paint()
+            cr.restore()
+
+        for action in self._safe_actions(safe) if safe is not None else self.actions:
             if action == self.editing_text_action and self.is_text_editing:
                 continue
             action.draw(cr, self._image_to_widget_coords, scale)
@@ -784,7 +842,7 @@ class DrawingOverlay(Gtk.DrawingArea):
                 elif self.options.mode == DrawingMode.CIRCLE:
                     CircleAction(self.start_point, self.end_point, self.current_shift_pressed, self.options.copy()).draw(cr, self._image_to_widget_coords, scale)
                 elif self.options.mode == DrawingMode.CENSOR:
-                    temp_censor = CensorAction(self.start_point, self.end_point, self._get_background_pixbuf(), self.options.copy())
+                    temp_censor = CensorAction(self.start_point, self.end_point, safe or self._get_background_pixbuf(), self.options.copy())
                     temp_censor.set_original_scale(scale)
                     temp_censor.draw(cr, self._image_to_widget_coords, scale)
 
@@ -810,7 +868,7 @@ class DrawingOverlay(Gtk.DrawingArea):
         if self.selected_action:
             self._draw_selection_box(cr, scale)
 
-    def export_to_pixbuf(self, requested_width, requested_height) -> GdkPixbuf.Pixbuf | None:
+    def export_to_pixbuf(self, requested_width, requested_height, safe_background=None) -> GdkPixbuf.Pixbuf | None:
         if not self.picture_widget or not self.picture_widget.get_paintable():
             return None
 
@@ -821,9 +879,14 @@ class DrawingOverlay(Gtk.DrawingArea):
         scale_factor_x = requested_width / img_w
         scale_factor_y = requested_height / img_h
 
-        return render_actions_to_pixbuf(self.actions, requested_width, requested_height, scale_factor_x, scale_factor_y)
+        actions = self.actions
+        if safe_background is not None:
+            safe = safe_background.scale_simple(img_w, img_h, GdkPixbuf.InterpType.NEAREST)
+            actions = list(self._safe_actions(safe))
+        return render_actions_to_pixbuf(actions, requested_width, requested_height, scale_factor_x, scale_factor_y)
 
     def clear_drawing(self) -> None:
+        self._redaction_cache = None
         self._close_text_entry()
         self.actions.clear()
         self.redo_stack.clear()

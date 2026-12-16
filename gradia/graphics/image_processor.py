@@ -20,6 +20,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter
 from gi.repository import GdkPixbuf
 
 from gradia.graphics.background import Background
+from gradia.graphics.redaction import prepare_masks
 from gradia.graphics.loaded_image import LoadedImage, BalancedPadding
 
 
@@ -94,7 +95,10 @@ class ImageProcessor:
         full_width, full_height = self.get_full_resolution_dimensions(final_pixbuf)
         return final_pixbuf, full_width, full_height
 
-    def process_full_resolution(self) -> GdkPixbuf.Pixbuf:
+    def process_full_resolution(self, redactions=(), preview_size=None) -> GdkPixbuf.Pixbuf:
+        if redactions and self.auto_balance:
+            # Balance uses a color and padding derived from the unmasked original.
+            raise ValueError(_("Turn off automatic balance before exporting redactions"))
         if not self._loaded_image or not self._loaded_image.full_res_image:
             raise ValueError("No full resolution image loaded to process")
 
@@ -114,12 +118,13 @@ class ImageProcessor:
             source_img = self._crop_image(source_img)
             width, height = source_img.size
 
+        padded_width, padded_height = self._calculate_final_dimensions(width, height)
+        paste_position = self._get_paste_position(width, height, padded_width, padded_height)
+        masks = prepare_masks(source_img, paste_position, (padded_width, padded_height), preview_size, redactions)
         if self.corner_radius > 0:
             source_img = self._apply_rounded_corners(source_img)
 
-        padded_width, padded_height = self._calculate_final_dimensions(width, height)
         final_img = self._create_background_full_res(padded_width, padded_height)
-        paste_position = self._get_paste_position(width, height, padded_width, padded_height)
 
         shadow_img, shadow_offset = self._create_shadow(source_img, shadow_strength=self.shadow_strength,
                                                        scale=self._loaded_image.reference_scale)
@@ -128,6 +133,8 @@ class ImageProcessor:
 
         final_img = self._alpha_composite_at_position(final_img, source_img, paste_position)
 
+        for bounds, fill in masks:
+            final_img.paste(fill, bounds)
         return self._pil_to_pixbuf(final_img)
 
     def _apply_rotation(self, image: Image.Image) -> Image.Image:
