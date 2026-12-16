@@ -1,5 +1,5 @@
 [Desktop Entry]
-Name=Gradia
+Name=@APP_NAME@
 Comment=Make your images ready for the world
 Exec=gradia %U
 Icon=@APP_ID@
